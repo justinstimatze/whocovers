@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Who covers this event</title>
+<meta name="description" content="An event budget planner for small shows, conferences, workshops and fundraisers. Answer a few questions to get a worked-out budget, see who is really covering the cost including unpaid hours, find what would close a gap, edit every line, and copy to or paste from a spreadsheet.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar">
+  <p id="balance" class="balance"></p>
+  <p class="mark"><svg viewBox="-14 -12 28 26" aria-hidden="true"><path d="M-13 -11 H13 V5 Q13 13 5 13 H-5 Q-13 13 -13 5 Z"/></svg>Who covers</p>
+  <input id="title" class="title" aria-label="Event name" autocomplete="off" maxlength="80">
+  <nav aria-label="Plan"><button type="button" id="undo">Undo</button>
+    <details class="menu" id="menu"><summary>File</summary><div><div id="events" class="events"></div><button type="button" id="open">Open a file</button><button type="button" id="save">Save a copy</button><button type="button" id="csv">Download for a spreadsheet</button><button type="button" id="print">Print</button><button type="button" id="remove">Remove this event</button></div></details>
+    <button type="button" id="link">Share</button><button type="button" id="new" class="go">New event</button></nav>
+</header>
+<main>
+<div class="desk" id="desk">
+  <aside class="rail">
+    <section id="setup" aria-labelledby="setup-h" hidden>
+      <h2 id="setup-h">Describe your event</h2>
+      <p id="note" class="note"></p>
+      <div id="types" class="types" role="group" aria-label="Kind of event"></div>
+      <div id="ask" class="fields"></div>
+      <fieldset><legend>Which of these are you getting free?</legend><div id="free"></div></fieldset>
+      <fieldset><legend>What do you know for sure?</legend><div id="start"></div></fieldset>
+      <div class="tools end"><button type="button" id="work" class="go">Use this budget</button><button type="button" id="back">Cancel</button></div>
+    </section>
+    <section id="facts" aria-labelledby="facts-h"><h2 id="facts-h">The event</h2><div id="dials" class="fields"></div></section>
+  </aside>
+  <section class="answer" id="answer" aria-label="The answer">
+    <div id="verdict"></div><div id="warn" class="warn"></div>
+    <div id="who" class="who"></div>
+  </section>
+</div>
+<div class="tabs" role="tablist" aria-label="Details">
+  <button type="button" role="tab" id="tab-budget" aria-controls="budget">Budget</button><button type="button" role="tab" id="tab-ideas" aria-controls="ideas">Ways to make it work</button><button type="button" role="tab" id="tab-unsure" aria-controls="unsure">What to pin down</button>
+</div>
+<section class="panel" id="budget" role="tabpanel" aria-labelledby="tab-budget">
+  <div class="tools"><p>Change anything here. When someone gives a thing instead of you paying for it, put their name under "Who covers it".</p><button type="button" id="copy">Copy for Excel or Sheets</button><button type="button" id="paste-open">Paste from Excel or Sheets</button><span class="adder"><select id="extra" aria-label="A line to add"></select><button type="button" id="extra-go">Add</button></span></div>
+  <div class="scroll" id="lines"></div>
+  <h2>Money that isn't tickets</h2><div id="income"></div>
+  <h2 class="gap">Tickets and surprises</h2><div id="fees" class="fees"></div>
+  <h2 class="gap">Before you sign anything</h2><ul id="notes" class="notes"></ul>
+  <p id="ranges" class="small"></p>
+</section>
+<section class="panel cols" id="ideas" role="tabpanel" aria-labelledby="tab-ideas"><div><h2 id="ideas-h" tabindex="-1">Closing the gap</h2><div id="helps"></div></div><div><h2>Starting from what you know</h2><div id="ways" class="ways"></div></div></section>
+<section class="panel" id="unsure" role="tabpanel" aria-labelledby="tab-unsure"><div class="narrow"><div id="matters"></div><div id="real"></div></div></section>
+</main>
+<p id="unsaved" class="panel unsaved" hidden>This browser isn't letting us keep your events, so they will be gone when you close the page. Save a copy from the File menu.</p>
+<footer class="small"><p>Your events stay in this browser. This page has no server behind it and is blocked from sending anything out. Save a file to keep a copy, because clearing your browser's data erases them. This is a planning estimate, not a quote. Check permits, insurance and access rules locally. <a href="https://github.com/justinstimatze/whocovers/issues">Tell us what went wrong</a></p></footer>
+<p id="say" class="say" role="status"></p><p id="live" class="unseen" role="status"></p>
+<datalist id="givers"><option value="You"></option><option value="Volunteers"></option><option value="The room's owner"></option><option value="A food sponsor"></option><option value="Lenders"></option></datalist>
+<input type="file" id="file" accept=".json,.csv,.tsv,.txt" hidden aria-label="Open a plan or spreadsheet file">
+<dialog id="paste" aria-labelledby="paste-h"><h2 id="paste-h">Paste from Excel or Sheets</h2><p>Copy the rows in your spreadsheet, with their headings if they have any, and paste them here.</p><textarea id="paste-text" rows="7" aria-label="Spreadsheet rows"></textarea><div id="paste-found"></div>
+  <div class="tools"><button type="button" id="paste-swap" class="go">Replace the budget</button><button type="button" id="paste-add">Add to it</button><button type="button" data-close>Cancel</button></div></dialog>
+<dialog id="remove-ask" aria-labelledby="remove-h"><h2 id="remove-h">Remove this event?</h2><p><b id="remove-name"></b> will be erased from this browser, and that can't be undone. Save a copy first if you might want it.</p><div class="tools"><button type="button" id="remove-go" class="go">Remove it</button><button type="button" data-close>Keep it</button></div></dialog>
+<dialog id="share" aria-labelledby="share-h"><h2 id="share-h">Copy a link to this plan</h2><p>The whole plan travels inside the link. Anyone who has the link can read every number, including what people are paid.</p><label class="tick"><input type="checkbox" id="hide" checked>Leave out the names under "Who covers it"</label>
+  <div class="tools"><button type="button" id="link-go" class="go">Copy link</button><button type="button" data-close>Cancel</button></div></dialog>
+<dialog id="manual" aria-labelledby="manual-h"><h2 id="manual-h">Copy this</h2><p>Your browser didn't let us copy, so press Ctrl+C or Cmd+C.</p><textarea id="manual-text" rows="7" readonly aria-label="Text to copy"></textarea><div class="tools"><button type="button" data-close>Done</button></div></dialog>
+<noscript><p class="panel">This page does its sums in your browser, so it needs JavaScript.</p></noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>
