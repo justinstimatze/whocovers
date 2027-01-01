@@ -54,15 +54,17 @@ function number(key, value, label, apply, {whole = false, min = 0, unit = ""} = 
 
 // ---- the first questions
 const form = {type: "theater", place: "portland", start: "money", free: [], ...TYPES.theater.start};
-const draft = () => { plan = clean(build({...form})); keep(DRAFT, JSON.stringify(form)); redraw(); };
+const draft = () => { try { plan = clean(build({...form})); } catch (e) { return say("That doesn't add up yet: " + e.message + "."); } keep(DRAFT, JSON.stringify(form)); redraw(); };
 function questions() {
-  const T = TYPES[form.type], q = (k, label, o = {}) => number("q-" + k, form[k], label, v => { form[k] = v; draft(); }, {whole: true, min: 1, ...o});
-  id("types").replaceChildren(...Object.entries(TYPES).map(([k, t]) => h("button", {type: "button", id: "t-" + k, "aria-pressed": String(k === form.type), onclick: () => { Object.assign(form, {fee: undefined, team: undefined, fly: undefined, length: undefined}, t.start, {type: k}); questions(); id("t-" + k).focus(); draft(); }}, h("b", {}, t.name), h("small", {}, t.blurb))));
+  const T = TYPES[form.type], stay = form.type === "retreat", q = (k, label, o = {}) => number("q-" + k, form[k], label, v => { form[k] = v; draft(); }, {whole: true, min: 1, ...o});
+  id("types").replaceChildren(...Object.entries(TYPES).map(([k, t]) => h("button", {type: "button", id: "t-" + k, "aria-pressed": String(k === form.type), onclick: () => { Object.assign(form, {fee: undefined, team: undefined, fly: undefined, length: undefined, beds: undefined, board: undefined, some: undefined, off: undefined, swap: undefined, trip: undefined, hours: undefined, audience: undefined}, t.start, {type: k}); questions(); id("t-" + k).focus(); draft(); }}, h("b", {}, t.name), h("small", {}, t.blurb))));
   id("ask").replaceChildren(
     h("label", {class: "num", for: "q-place"}, h("span", {}, "Where?"), h("select", {id: "q-place", onchange: e => { form.place = e.target.value; draft(); }}, Object.entries(PLACES).map(([k, p]) => h("option", {value: k, selected: k === form.place}, p.name)))),
-    q("guests", T.same ? "How many guests?" : "How many guests on each date?"), q("dates", "How many dates?"), q("people", T.people, {min: 0}),
+    q("guests", stay ? "How many participants?" : T.same ? "How many guests?" : "How many guests on each date?"), q("dates", stay ? "How many days, counting the first and last?" : "How many dates?"), q("people", T.people, {min: 0}),
     T.pay && q("fee", T.pay, {whole: false, min: 0, unit: "$"}), T.team && q("team", T.team, {min: 0}), T.fly && q("fly", T.fly, {min: 0}), T.start.length && q("length", "How long is the show, in minutes?"),
-    q("price", "Ticket price, on average", {whole: false, min: 0, unit: "$"}), form.type !== "fundraiser" && q("money", "Money you can put in and not get back", {whole: false, min: 0, unit: "$"}));
+    stay && q("beds", "How many beds does the place have?"),
+    q("price", stay ? "Tuition, at full price" : "Ticket price, on average", {whole: false, min: 0, unit: "$"}), ...(stay ? [q("board", "Room and board, from each participant", {whole: false, min: 0, unit: "$"}), q("trip", "What each participant spends getting there", {whole: false, min: 0, unit: "$"}), q("some", "How many get part of the tuition off?", {min: 0}), q("off", "How much off, on average, %", {min: 0}), q("swap", "How many work-study places, with no tuition?", {min: 0}),
+      q("hours", "Hours each participant spends making something for other people", {min: 0}), q("audience", "How many people is it made for, staying as your guests?", {min: 0})] : []), form.type !== "fundraiser" && q("money", "Money you can put in and not get back", {whole: false, min: 0, unit: "$"}));
   for (const x of [...id("ask").childNodes]) if (x.nodeType === 3) x.remove();
   id("free").replaceChildren(...Object.entries(FREE).map(([k, t]) => h("label", {class: "tick"}, h("input", {type: "checkbox", id: "f-" + k, checked: form.free.includes(k), onchange: e => { form.free = e.target.checked ? [...form.free, k] : form.free.filter(x => x !== k); draft(); }}), t)));
   id("start").replaceChildren(...Object.entries(STARTS).map(([k, t]) => h("label", {class: "tick"}, h("input", {type: "radio", name: "start", id: "s-" + k, checked: k === form.start, onchange: () => { form.start = k; draft(); }}), t)));
@@ -73,9 +75,17 @@ id("back").addEventListener("click", () => { if (!before) return; plan = before;
 id("title").addEventListener("change", e => { const v = e.target.value.trim(); if (v) edit(p => { p.name = v; }); else e.target.value = plan.name; });
 
 // ---- the answer
+const stay = () => plan.type === "retreat", people = k => plural(k, stay() ? "participant" : "guest"), at = v => stay() ? `${$(v)} tuition` : `${$(v)} tickets`;
+// Shown only when the people taking part also make the work. It gives both sides of the swap and leaves the judgement to them.
+function swap() {
+  const t = E.trade(plan); if (!t) return []; const row = (a, b) => h("li", {}, h("span", {}, a), h("b", {}, $(b)));
+  return [h("h2", {}, "What each participant gives and gets"), h("ul", {class: "swap"}, row("Pays in tuition and board, on average", t.pays), t.trip >= 1 && row("Spends on getting there", t.trip), row(`Gives ${plural(Math.round(t.hours), "hour")} to making the piece, at this plan's hourly rate`, t.worth), row("Gets a bed and food, at cost", t.back), row("Gets a share of the leaders' and organizers' time, at cost", t.led)),
+    h("p", {}, t.rest > 0 ? `The other ${$(t.rest)} is what each of them puts toward things this budget can't price: what they learn, who they meet and the piece itself. Only they can say what that is worth.` : `Each of them gets ${$(-t.rest)} more than they give, before counting what they learn.`),
+    h("p", {}, `If a funder wanted to pay everyone for those hours, cover their trips and charge nothing, it would take about ${$(t.instead)}.`)];
+}
 const chance = x => x >= .9 ? "very likely" : x >= .65 ? "likely" : x >= .5 ? "slightly more likely than not" : x >= .3 ? "less likely than not" : x >= .1 ? "unlikely" : "very unlikely";
 function verdict(r, s) {
-  const comes = [r.sales >= 1 && `tickets bring in ${$(r.sales)}`, r.income >= 1 && `other money ${$(r.income)}`].filter(Boolean).join(" and ") || "nothing comes in", fund = plan.type === "fundraiser";
+  const comes = [r.sales >= 1 && `${stay() ? "tuition brings in" : "tickets bring in"} ${$(r.sales)}`, r.income >= 1 && `${stay() && plan.income.some(x => x.per === "guest") ? plan.income.every(x => x.per === "guest") ? "room and board" : "room, board and other money" : "other money"} ${$(r.income)}`].filter(Boolean).join(" and ") || "nothing comes in", fund = plan.type === "fundraiser";
   const holds = `The plan needs ${$(r.cash)} in cash${r.held >= 1 ? `, including ${$(r.held)} held for surprises` : ""}. ${comes[0].toUpperCase() + comes.slice(1)}${fund ? "" : `, and you have ${$(plan.money)}`}.`;
   const slack = r.left < 0 && r.left + r.held >= 0 ? ` If nothing goes wrong you'd be ${$(r.left + r.held)} over.` : "";
   const before = r.held >= 1 ? "Before touching what's held for surprises, " : "", odds = fund ? `${before}${before ? "raising" : "Raising"} anything at all is ${chance(s.up)} as prices and turnout move: most runs end between ${$(s.left[0])} and ${$(s.left[1])}. Your own money isn't counted.` :
@@ -84,25 +94,26 @@ function verdict(r, s) {
 }
 // One scale for every bar, from nothing to the full cost, so any two can be compared and each reads as its part of the whole.
 function whoPays(r) {
-  const rows = E.covers(plan), given = r.full - r.cash, name = x => x.hours ? x.who.replace("in unpaid hours", `${plural(Math.round(x.hours) || 1, "unpaid hour")}`) : x.who;
+  const rows = E.covers(plan), given = r.full - r.cash, name = x => x.hours && x.who.startsWith(E.MAKERS) ? `${E.MAKERS}, ${plural(Math.round(x.hours) || 1, "hour")} making the piece` : x.hours ? x.who.replace("in unpaid hours", `${plural(Math.round(x.hours) || 1, "unpaid hour")}`) : x.who;
   const row = (tag, cls, label, v) => h(tag, {class: "row " + cls}, h("span", {}, label), h("b", {}, $(v)), h("i", {width: v / r.full * 100 + "%"}));
   const group = (cls, label, v, hows) => v >= .5 && [row("h3", cls, label, v), h("ul", {}, hows.flatMap(k => rows.filter(x => x.how === k)).map(x => row("li", x.how, name(x), x.dollars)))];
   return [h("h2", {}, given >= .5 ? `${$(given)} of the cost is given free` : "Nobody is working for free on this plan"),
     row("h3", "full", "If everything were paid for", r.full), group("cash", "Cash you need", r.cash, ["paid", "nobody"]), group("gifts", "Given free", given, ["given"]),
-    given >= .5 && plan.spare > 0 && h("p", {class: "small"}, `The cost has ${n(plan.spare * 100)}% on top for surprises, on what is given as well as on what is paid.`)].flat().filter(Boolean);
+    given >= .5 && plan.spare > 0 && h("p", {class: "small"}, `The cost has ${n(plan.spare * 100)}% on top for surprises, on what is given as well as on what is paid.`),
+    plan.trip >= 1 && h("p", {class: "small"}, `Participants also spend about ${$(plan.trip * plan.guests[1])} of their own getting there, ${$(plan.trip)} each. It isn't in these totals, because it never passes through your budget.`)].flat().filter(Boolean);
 }
 function waysIn(r) {
   const g = plan.guests[1], runs = E.guestsFor(plan), best = runs.length && [...runs].sort((a, b) => Math.min(...a.map(x => Math.abs(x - g))) - Math.min(...b.map(x => Math.abs(x - g))))[0];
   const near = best && (g < best[0] ? best[0] : g > best[1] ? best[1] : g), price = E.priceFor(plan), fair = E.priceFor(plan, "full"), own = plan.type === "fundraiser" ? "With" : `With ${$(plan.money)} of yours and`, room = E.purse(plan) + r.sales + r.income, each = plan.same ? "" : " on each date";
   const scale = (p, to) => { p.guests = [Math.max(1, Math.round(p.guests[0] * to / g)), to, Math.max(to, Math.round(p.guests[2] * to / g))]; };
   const cards = {
-    money: [plan.type === "fundraiser" ? "From today's ticket price" : "From the money you have", !best ? `${own} ${$(plan.price)} tickets, no number of guests up to ${E.searchTop(plan)} pays for this.` :
-      best[0] === best[1] ? `${own} ${$(plan.price)} tickets, it works for exactly ${plural(best[0], "guest")}${each}.` : `${own} ${$(plan.price)} tickets, it works for ${best[0]} to ${best[1]} guests${each}${best[1] === E.searchTop(plan) ? ", the most we checked" : ""}.`,
+    money: [plan.type === "fundraiser" ? "From today's ticket price" : "From the money you have", !best ? `${own} ${at(plan.price)}, no number of ${stay() ? "participants" : "guests"} up to ${E.searchTop(plan)} pays for this.` :
+      best[0] === best[1] ? `${own} ${at(plan.price)}, it works for exactly ${people(best[0])}${each}.` : `${own} ${at(plan.price)}, it works for ${best[0]} to ${best[1]} ${stay() ? "participants" : "guests"}${each}${best[1] === E.searchTop(plan) ? plan.most ? ", as many as there are beds for" : ", the most we checked" : ""}.`,
       best && near !== g && [`Plan for ${near}`, () => edit(p => scale(p, near))]],
-    guests: ["From the audience", price === 0 ? `For ${plural(g, "guest")}${each}, other money already covers it, so tickets could be free.` : price === Infinity ? "Nobody is paying for a ticket, so no price covers it." : `For ${plural(g, "guest")}${each}, tickets need to cost ${$(ceil(price))}.`,
+    guests: [stay() ? "From the participants" : "From the audience", price === 0 ? `For ${people(g)}${each}, other money already covers it, so ${stay() ? "tuition" : "tickets"} could be free.` : price === Infinity ? "Nobody is paying for a ticket, so no price covers it." : `For ${people(g)}${each}, ${stay() ? "full tuition needs to be" : "tickets need to cost"} ${$(ceil(price))}.`,
       Number.isFinite(price) && ceil(price) !== plan.price && [`Charge ${$(ceil(price))}`, () => edit(p => { p.price = ceil(price); })]],
-    price: ["From the ticket price", `At ${$(plan.price)} a ticket you can spend ${$(room)}. The plan costs ${$(r.cash)}, so ${r.left >= 0 ? `${$(r.left)} is still free to spend` : `${$(-r.left)} has to come out`}.`],
-    pay: ["From paying everyone", fair === 0 ? "Other money already covers paying everyone." : fair === Infinity ? "Nobody is paying for a ticket, so the pay has to come from somewhere else." : `Paying for every hour and everything given takes ${$(ceil(fair))} tickets, or ${$(Math.max(0, r.full - room))} more from someone else at today's price.`]};
+    price: [stay() ? "From the tuition" : "From the ticket price", `At ${stay() ? at(plan.price) : $(plan.price) + " a ticket"} you can spend ${$(room)}. The plan costs ${$(r.cash)}, so ${r.left >= 0 ? `${$(r.left)} is still free to spend` : `${$(-r.left)} has to come out`}.`],
+    pay: ["From paying everyone", fair === 0 ? "Other money already covers paying everyone." : fair === Infinity ? "Nobody is paying for a ticket, so the pay has to come from somewhere else." : `Paying for every hour and everything given takes ${at(ceil(fair))}, or ${$(Math.max(0, r.full - room))} more from someone else at today's price.`]};
   return [plan.start, ...Object.keys(cards).filter(k => k !== plan.start)].map((k, i) => { const [t, text, act] = cards[k]; return h("article", {class: i ? "" : "first"}, h("h3", {}, t), h("p", {}, text), Array.isArray(act) && h("button", {type: "button", id: "way-" + k, onclick: act[1]}, act[0])); });
 }
 const tried = (kept, base, message) => { const a = E.apply(base, kept); set(a.plan, message, {kept: a.kept, base}); focus("ideas-h"); };
@@ -124,6 +135,7 @@ function matters() {
 function real() {
   const link = (url, text) => h("a", {href: url, rel: "noreferrer", target: "_blank"}, text), rows = REAL.filter(r => r.type === plan.type), title = h("h2", {}, "What real events cost");
   if (plan.type === "theater") return [title, h("p", {}, "Small shows rarely publish their accounts. These two did."), h("ul", {}, SHOWS.map(s => h("li", {}, s.text + " ", link(s.url, "Their accounts"))))];
+  if (plan.type === "retreat") return [title, h("p", {}, "We looked for residential classes that publish their accounts and didn't find one, so nothing here has been checked against a real budget. If you run one and would share yours, it would help.")];
   if (!rows.length) return [title, h("p", {}, "We looked for a class or workshop that published its accounts and didn't find one, so nothing here has been checked against a real one.")];
   const mine = E.headCost(plan), all = rows.map(r => r.head), least = Math.min(...rows.map(r => r.guests)), top = Math.max(mine, ...all);
   const bar = (name, small, v, cls) => h("li", {class: cls}, h("span", {}, name), h("small", {}, small), h("i", {width: Math.max(2, v / top * 100) + "%"}), h("b", {}, $(v)));
@@ -164,13 +176,13 @@ function draw() {
   id("note").textContent = !example ? "" : before ? "The budget changes as you answer. Your current plan is kept until you press the button." : "This starts as an example. The budget changes as you answer.";
   id("balance").textContent = example ? "" : standing(r); if (example) id("live").textContent = standing(r);
   id("notes").replaceChildren(...E.notes(plan).map(x => h("li", {}, x))); document.title = `${plan.name}, who covers it`;
-  id("fees").replaceChildren(number("x-few", plan.guests[0], "Fewest guests likely", v => v > plan.guests[1] ? (say("That is more than the guests you expect."), redraw()) : edit(p => { p.guests[0] = v; }), {whole: true, min: 1}), number("x-most", plan.guests[2], "Most guests likely", v => v < plan.guests[1] ? (say("That is fewer than the guests you expect."), redraw()) : edit(p => { p.guests[2] = v; }), {whole: true, min: 1}),...[["comp", "Guests who don't pay", 100], ["feePct", "Ticket seller keeps (0 if buyers pay fees)", 50], ["spare", "Held for surprises", 100]].map(([k, label, top]) => number("x-" + k, Math.round(plan[k] * 1000) / 10, label + ", %", v => v > top ? (say(`${label}: at most ${top}%.`), redraw()) : edit(p => { p[k] = v / 100; }))), number("x-feeFlat", plan.feeFlat, "Plus, on each ticket", v => edit(p => { p.feeFlat = v; }), {unit: "$"}));
+  id("fees").replaceChildren(number("x-few", plan.guests[0], "Fewest guests likely", v => v > plan.guests[1] ? (say("That is more than the guests you expect."), redraw()) : edit(p => { p.guests[0] = v; }), {whole: true, min: 1}), number("x-most", plan.guests[2], "Most guests likely", v => v < plan.guests[1] ? (say("That is fewer than the guests you expect."), redraw()) : edit(p => { p.guests[2] = v; }), {whole: true, min: 1}),...(plan.aid ? [["Get part of the tuition off, %", 0], ["How much off, on average, %", 1]].map(([label, i]) => number("x-aid" + i, Math.round(plan.aid[i] * 1000) / 10, label, v => v > 100 ? (say("At most 100%."), redraw()) : edit(p => { p.aid[i] = v / 100; }))) : []), ...[["comp", stay() ? "Pay no tuition" : "Guests who don't pay", 100], ["feePct", stay() ? "Card fees" : "Ticket seller keeps (0 if buyers pay fees)", 50], ["spare", "Held for surprises", 100]].map(([k, label, top]) => number("x-" + k, Math.round(plan[k] * 1000) / 10, label + ", %", v => v > top ? (say(`${label}: at most ${top}%.`), redraw()) : edit(p => { p[k] = v / 100; }))), number("x-feeFlat", plan.feeFlat, stay() ? "Plus, on each payment" : "Plus, on each ticket", v => edit(p => { p.feeFlat = v; }), {unit: "$"}));
   id("undo").disabled = example || !undo.length; id("title").value = plan.name;
   id("verdict").replaceChildren(...verdict(r, s));
   id("warn").replaceChildren(...[...E.warnings(plan), ...(Date.now() > STALE ? [`Our starting prices are from ${CHECKED}, more than a year ago. Get fresh quotes.`] : [])].map(w => h("p", {}, w)));
-  id("dials").replaceChildren(...[number("d-guests", plan.guests[1], plan.same ? "Guests" : "Guests each date", v => edit(p => { const g = p.guests[1]; p.guests = [Math.max(1, Math.round(p.guests[0] * v / g)), v, Math.max(v, Math.round(p.guests[2] * v / g))]; }), {whole: true, min: 1}),
-    number("d-dates", plan.dates, "Dates", v => edit(p => { p.dates = v; }), {whole: true, min: 1}), number("d-price", plan.price, "Ticket price", v => edit(p => { p.price = v; }), {unit: "$"}), plan.type !== "fundraiser" && number("d-money", plan.money, "Your money", v => edit(p => { p.money = v; }), {unit: "$"})].filter(Boolean));
-  id("who").replaceChildren(...whoPays(r)); id("ways").replaceChildren(...waysIn(r)); id("helps").replaceChildren(...helps(r)); id("matters").replaceChildren(...matters()); id("real").replaceChildren(...real());
+  id("dials").replaceChildren(...[number("d-guests", plan.guests[1], stay() ? "Participants" : plan.same ? "Guests" : "Guests each date", v => edit(p => { const g = p.guests[1]; p.guests = [Math.max(1, Math.round(p.guests[0] * v / g)), v, Math.max(v, Math.round(p.guests[2] * v / g))]; }), {whole: true, min: 1}),
+    number("d-dates", plan.dates, stay() ? "Days" : "Dates", v => edit(p => { p.dates = v; }), {whole: true, min: 1}), number("d-price", plan.price, stay() ? "Full tuition" : "Ticket price", v => edit(p => { p.price = v; }), {unit: "$"}), stay() && number("d-trip", plan.trip ?? 0, "Each participant's trip here", v => edit(p => { p.trip = v; }), {unit: "$"}), stay() && number("d-most", plan.most ?? plan.guests[2], "Beds for participants", v => edit(p => { p.most = v; }), {whole: true, min: 1}), plan.type !== "fundraiser" && number("d-money", plan.money, "Your money", v => edit(p => { p.money = v; }), {unit: "$"})].filter(Boolean));
+  id("who").replaceChildren(...whoPays(r)); id("swap").replaceChildren(...swap()); id("ways").replaceChildren(...waysIn(r)); id("helps").replaceChildren(...helps(r)); id("matters").replaceChildren(...matters()); id("real").replaceChildren(...real());
   id("lines").replaceChildren(table()); id("income").replaceChildren(...income());
   id("ranges").textContent = `Cash needed lands between ${$(s.cash[0])} and ${$(s.cash[1])} in 8 of 10 imagined runs, before anything held for surprises. That covers prices and turnout moving, for the event as listed here. Real events differ far more, because people choose other food and get other deals: see "What to pin down". How far prices move together is our guess. Prices were checked in ${CHECKED}; the ones marked "Guess" have no source yet.`;
   id("extra").replaceChildren(h("option", {value: ""}, "Add a line…"), ...EXTRAS(PLACES[plan.place]).map((l, i) => h("option", {value: i}, l.name)), h("option", {value: "own"}, "Something else"));
@@ -192,7 +204,7 @@ id("file").addEventListener("change", async e => { const f = e.target.files[0]; 
   const t = await f.text(); if (/\.(csv|tsv|txt)$/i.test(f.name)) return bring(t); try { set(read(t), "Opened as its own event.", {fresh: true}); } catch (x) { say("Couldn't open that file: " + x.message + "."); } });
 id("print").addEventListener("click", () => window.print());
 id("link").addEventListener("click", () => id("share").showModal());
-id("link-go").addEventListener("click", async () => { id("share").close(); const p = structuredClone(plan); if (id("hide").checked) p.lines.forEach(l => { if (l.by && l.by !== "You") l.by = "Someone"; });
+id("link-go").addEventListener("click", async () => { id("share").close(); const p = structuredClone(plan); if (id("hide").checked) p.lines.forEach(l => { if (l.by && l.by !== "You" && l.by !== E.MAKERS) l.by = "Someone"; });
   const code = await pack(p); copy(location.href.split("#")[0] + "#p=" + code, "Link copied. Whoever opens it gets their own copy."); });
 
 let found = null;

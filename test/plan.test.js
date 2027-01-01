@@ -70,6 +70,15 @@ test("an income table with no heading above it is still income", () => {
   const f = fromText("Source\tAmount\nTicket Sales (incl. tax)\t$15,730.00\nCorporate Sponsorship\t$8,200.00\nIndividual Sponsorship\t$950.00\nSponsor dinner\t$400\nNet Ticket & Donation Revenue\t$25,118", plan("conference"));
   assert.deepEqual(f.income.map(x => x.amount), [8200, 950]); assert.deepEqual(f.lines.map(l => l.name), ["Sponsor dinner"]); });
 test("a room jump is found at the guest who needs the bigger room", () => { const p = plan("theater", {guests: 30}), at = E.jumps(p).at; assert.ok(at.some(j => j.guest === 41 && /room/.test(j.why)), JSON.stringify(at)); });
+test("a residential plan bills the nights slept, not a hotel night either side", () => { const p = plan("retreat", {dates: 9, guests: 10}); assert.equal(E.units(p, {qty: 1, per: "sleep"}), 8); assert.equal(E.units(p, {qty: 1, per: "stay"}), 80); });
+test("nobody is told to bring more people than there are beds for", () => { const p = plan("retreat", {guests: 13, beds: 16, people: 2}), more = E.levers(p).find(l => l.key === "more"); assert.equal(more.plan.guests[1], 14); assert.ok(p.guests[2] <= 14 && E.searchTop(p) === 14);
+  assert.ok(!E.levers(plan("retreat", {guests: 14})).some(l => l.key === "more")); assert.ok(E.warnings(plan("retreat", {guests: 15})).some(w => /beds for 14/.test(w))); assert.ok(!E.levers(p).some(l => /^dates/.test(l.key))); });
+test("partial scholarships and tuition-free places bring in what they should", () => { const p = plan("retreat", {guests: 10, price: 1000, some: 4, off: 50, swap: 1}); near(E.paid(p), 700); near(E.result(p).sales, 10 * 700 * .971 - 9 * .3);
+  const q = {...p, aid: [.4, 1]}; near(E.result({...q, price: E.priceFor(q)}).left, 0, .5); });
+test("the swap counts what each participant gives and gets", () => { const p = plan("retreat", {guests: 10, price: 1000, some: 0, swap: 0, board: 500, hours: 40, dates: 7}), t = E.trade(p);
+  near(t.pays, 1500); near(t.worth, 40 * 29); near(t.back, 90 * 6 + 40 * 7); near(t.led, (16 * 7 + 120 + 120) * 29 / 10); near(t.rest, 1500 + 1000 + 1160 - 820 - t.led); near(t.instead, E.result(p).cash + 11600 * 1.1 + 10000); near(E.result({...p, trip: 9e3}).cash, E.result(p).cash); near(E.result({...p, trip: 9e3}).full, E.result(p).full); assert.equal(E.trade(plan("retreat")), null);
+  p.income.push({name: "Grant", amount: 2000, lo: 1, hi: 1}); near(E.trade(p).instead, t.instead - 2000); });
+test("more help than there are people is refused", () => { assert.throws(() => clean(plan("retreat", {guests: 5, some: 5, swap: 2})), /more people get help/); });
 test("the same plan always gives the same range, and the range holds the likely answer", () => { const p = plan("conference"); assert.deepEqual(E.simulate(p), E.simulate(p)); const s = E.simulate(p); assert.ok(s.cash[0] < s.cash[1] && s.ok >= 0 && s.ok <= 1); });
 
 test("a link carries a plan there and back", async () => { for (const p of all) assert.deepEqual(await unpack(await pack(p)), clean(p)); });

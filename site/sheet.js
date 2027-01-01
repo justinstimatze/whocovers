@@ -1,7 +1,7 @@
 // Copying to and from Excel, Google Sheets and Numbers. They all put tab-separated text on the clipboard; CSV files work too.
 import {amount, each, units} from "./engine.js";
 
-const PER = {once: "once", date: "each date", guest: "each guest", visit: "each guest, each date", night: "each hotel night"};
+const PER = {once: "once", date: "each date", guest: "each guest", visit: "each guest, each date", night: "each hotel night", sleep: "each night of the stay", stay: "each guest, each night of the stay"};
 export const perName = per => PER[per] || `every ${per} guests`;
 const readPer = s => { const t = s.trim().toLowerCase(), n = t.match(/^every (\d+) guests?$/); return n ? Math.min(10000, Math.max(1, +n[1])) : Object.keys(PER).find(k => PER[k] === t); };
 const HEAD = ["Item", "How many", "For", "Price each", "Total", "Lowest total", "Highest total", "Who covers it", "Kind"];

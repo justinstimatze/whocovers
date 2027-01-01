@@ -12,10 +12,11 @@ const spread = r => ({lo: num(r.lo, 0, 1), hi: num(r.hi, 1, 100)});
 export function clean(p) {
   if (!p || typeof p !== "object" || p.v !== 1) fail("this isn't a plan we can read");
   const g = list(p.guests, 3).map(x => whole(x, 1, 20000)); if (g.length !== 3 || g[0] > g[1] || g[1] > g[2]) fail("the guest numbers don't make sense");
-  return {v: 1, type: oneOf(p.type, ["theater", "conference", "workshop", "fundraiser"]), name: text(p.name), place: oneOf(p.place, ["portland", "oakland", "newyork", "elsewhere"]),
+  const aid = p.aid === undefined ? null : list(p.aid, 2).map(x => num(x, 0, 1)); if (aid && (aid.length !== 2 || aid[0] + num(p.comp, 0, 1) > 1 + 1e-9)) fail("more people get help than are coming");
+  return {v: 1, type: oneOf(p.type, ["theater", "conference", "workshop", "fundraiser", "retreat"]), name: text(p.name), place: oneOf(p.place, ["portland", "oakland", "newyork", "elsewhere"]),
     start: oneOf(p.start, ["money", "guests", "price", "pay"]), dates: whole(p.dates, 1, 1000), same: p.same === true, guests: g,
-    price: num(p.price, 0, 1e6), comp: num(p.comp, 0, 1), feePct: num(p.feePct, 0, .5), feeFlat: num(p.feeFlat, 0, 1000), money: num(p.money, 0, 1e9), spare: num(p.spare, 0, 1),
-    lines: list(p.lines, 300).map(l => ({name: text(l.name), qty: num(l.qty, 0, 1e6), per: typeof l.per === "number" ? whole(l.per, 1, 10000) : oneOf(l.per, ["once", "date", "guest", "visit", "night"]),
+    price: num(p.price, 0, 1e6), comp: num(p.comp, 0, 1), feePct: num(p.feePct, 0, .5), feeFlat: num(p.feeFlat, 0, 1000), money: num(p.money, 0, 1e9), spare: num(p.spare, 0, 1), ...(aid ? {aid} : {}), ...(p.trip === undefined ? {} : {trip: num(p.trip, 0, 1e6)}), ...(p.most === undefined ? {} : {most: whole(p.most, 1, 20000)}),
+    lines: list(p.lines, 300).map(l => ({name: text(l.name), qty: num(l.qty, 0, 1e6), per: typeof l.per === "number" ? whole(l.per, 1, 10000) : oneOf(l.per, ["once", "date", "guest", "visit", "night", "sleep", "stay"]),
       each: num(l.each, 0, 1e7), ...spread(l), kind: oneOf(l.kind, ["work", "space", "food", "goods", "fee"]), by: text(l.by, 60), src: text(l.src, 160),
       ...(l.sizes ? {sizes: sizes(l.sizes)} : {}), ...(l.must === true ? {must: true} : {}), ...(l.habit ? {habit: text(l.habit, 200)} : {})})),
     income: list(p.income, 50).map(r => ({name: text(r.name), amount: num(r.amount, 0, 1e9), ...spread(r), ...(r.per === "guest" ? {per: "guest"} : {})}))};

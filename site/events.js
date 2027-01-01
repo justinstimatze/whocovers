@@ -1,9 +1,12 @@
-// Starting prices and the four starter events. Everything here is a first guess the organizer then edits.
+// Starting prices and the five starter events. Everything here is a first guess the organizer then edits.
 // A source that starts with "Guess" is ours alone; every other one names where the number came from. Checked December 2026.
+import {MAKERS} from "./engine.js";
 export const CHECKED = "December 2026", STALE = Date.UTC(2027, 11, 31);
 const MIT = county => `MIT Living Wage, one adult in ${county}, plus a year of inflation`;
 const JAY = "Jay Suites weekday day rates", PEER = "US-wide: Peerspace's published range for a day";
 const FEES = {feePct: .067, feeFlat: 1.84}; // Eventbrite: 3.7% + $1.79 a ticket, then 2.9% for processing
+
+const CARD = {feePct: .029, feeFlat: .3}; // the usual US card fee, for tuition paid without a ticket seller
 
 // sizes: [most people in the room, dollars a day]
 export const PLACES = {
@@ -81,22 +84,37 @@ export const TYPES = {
       line("Small sound system", 1, "date", 200, "goods", .5, 2.25, "US-wide: BTR price survey"), insurance(),
       line("Printed programs", 1, "guest", 1, "goods", .4, 3, "corporateevents.at print prices", {habit: "Put the program on one poster by the door."}),
       work(P, "Planning, in hours", 80, "once", .5, 2, {by: "You"})],
-    income: a => [{name: "Donations on the night", amount: 40, per: "guest", lo: .2, hi: 2.5}, {name: "Sponsors", amount: 1000, lo: 0, hi: 3}]}};
+    income: a => [{name: "Donations on the night", amount: 40, per: "guest", lo: .2, hi: 2.5}, {name: "Sponsors", amount: 1000, lo: 0, hi: 3}]},
+  retreat: {name: "Residential class or retreat", blurb: "People live, learn and make things together for days", people: "How many leaders?",
+    start: {people: 2, guests: 12, dates: 7, price: 1800, money: 0, beds: 16, board: 700, some: 4, off: 50, swap: 1, trip: 1000, hours: 0, audience: 0}, same: true, performers: "The leaders",
+    lines: (P, a) => { const BED = "Our middle of two US retreat centers' 2026 rates: $48 for a bed alone, $146 with meals", FOOD = "One US retreat center charges $34.50 a day; cooking together can cost less"; return [
+      line("Beds and meeting rooms for participants", 1, "stay", 90, "space", .55, 1.4, BED), line("Beds for leaders", a.people, "sleep", 90, "space", .55, 1.4, BED, {must: true}),
+      line("Meals for participants", 1, "visit", 40, "food", .6, 1.5, FOOD), line("Meals for leaders", a.people, "date", 40, "food", .6, 1.5, FOOD),
+      work(P, "Leaders teaching and running the days, in hours", 8 * a.people, "date", .7, 1.5), work(P, "Leaders preparing, in hours", 60 * a.people, "once", .4, 2.5),
+      line("Leaders' trips", a.people, "once", 450, "fee", .3, 2.5, "Guess", {must: true}), line("Van and fuel", 1, "date", 100, "goods", .3, 2, "Guess"),
+      line("Materials", 1, "guest", a.hours ? 75 : 25, "goods", .3, 2.5, "Guess"), insurance(), promo(300),
+      ...(a.audience ? [line("Beds, meals and outings for the audience", a.audience, "once", 900, "fee", .4, 2, "Guess", {must: true})] : []),
+      ...(a.hours ? [work(P, "Participants making the work, in hours", a.hours, "guest", .7, 1.5, {by: MAKERS, src: "Your hours; " + P.wageSrc})] : []),
+      work(P, "Choosing people and planning, in hours", 120, "once", .5, 2, {by: "You"})]; },
+    income: a => a.board ? [{name: "Room and board", amount: a.board, per: "guest", lo: 1, hi: 1}] : []}};
 
 export const FREE = {space: "The room", food: "Food", goods: "Equipment and materials", crew: "Crew and helpers", cast: "The people performing, teaching or speaking"};
 export const STARTS = {money: "I have this much money", guests: "I expect this many people", price: "Tickets must cost this much", pay: "Everyone must be paid"};
 
 // Answers to the first questions, turned into a full plan.
 export function build(a) {
-  const T = TYPES[a.type], P = PLACES[a.place], free = new Set(a.free || []), cast = /^(performers|speaker fees|teaching|preparing)/i, crew = /crew|cleanup/i;
+  const T = TYPES[a.type], P = PLACES[a.place], free = new Set(a.free || []), cast = /^(performers|speaker fees|teaching|preparing|leaders (teaching|preparing))/i, crew = /crew|cleanup/i;
   const lines = T.lines(P, a).map(l => {
     const by = l.by || (l.kind === "space" && free.has("space") ? "The room's owner" : l.kind === "food" && free.has("food") ? "A food sponsor" :
       l.kind === "goods" && !l.must && free.has("goods") ? "Lenders" : l.kind === "work" && cast.test(l.name) && free.has("cast") ? T.performers :
       l.kind === "work" && crew.test(l.name) && free.has("crew") ? "Volunteers" : "");
     return {...l, by};
   });
-  const g = a.guests;
+  const g = a.guests, stay = a.type === "retreat";
+  // People apply and are chosen, so the count moves less than an audience does, and it can't pass the beds. How much less is our guess.
+  const more = stay ? {trip: a.trip, most: Math.max(1, a.beds - a.people), aid: [Math.min(1, a.some / g), Math.min(1, a.off / 100)]} : {};
+  const range = stay ? [Math.max(1, Math.round(g * .85)), g, Math.max(g, Math.min(more.most, Math.round(g * 1.2)))] : [Math.max(1, Math.round(g * .7)), g, Math.round(g * 1.2)];
   return {v: 1, type: a.type, name: a.name || T.name, place: a.place, start: a.start, dates: a.dates, same: T.same,
-    guests: [Math.max(1, Math.round(g * .7)), g, Math.round(g * 1.2)], price: a.price, comp: .05, ...FEES, money: a.money, spare: .1,
+    guests: range, price: a.price, comp: stay ? Math.min(1, a.swap / g) : .05, ...(stay ? CARD : FEES), ...more, money: a.money, spare: .1,
     lines, income: T.income ? T.income(a) : []};
 }

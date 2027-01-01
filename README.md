@@ -1,6 +1,6 @@
 # Who covers
 
-A budget planner for small shows, conferences, workshops and fundraisers. It also shows who is covering the cost: ticket buyers,
+A budget planner for small shows, conferences, workshops, fundraisers and residential classes. It also shows who is covering the cost: ticket buyers,
 funders, you, and everyone working for free.
 
 **Try it: https://justinstimatze.github.io/whocovers/**
@@ -20,6 +20,9 @@ What it doesn't do yet:
 - track what you've paid or when each cost is due
 - several ticket prices, auctions, sponsor tables, weekly room rates or food minimums
 - let you edit how far a price could move
+
+Residential classes haven't been checked against any real accounts, because we found none. When the people paying to take part also make the
+work, the app shows what each of them gives and gets, including the trip there, and what it would take for a funder to pay everyone.
 
 It has been tested in Chrome and Firefox, not Safari, and nobody who organizes events has reviewed it yet. If you do, please
 [say what went wrong](https://github.com/justinstimatze/whocovers/issues).

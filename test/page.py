@@ -30,6 +30,11 @@ with sync_playwright() as p:
     g.keyboard.press("Escape"); g.focus("#tab-ideas"); g.keyboard.press("ArrowRight"); g.screenshot(path=OUT + "/w6.png", full_page=True); assert g.locator("#unsure").is_visible(); w = g.eval_on_selector_all("#real li", "a => a.map(x => [parseFloat(x.querySelector('b').textContent.replace(/[$,]/g, '')), x.querySelector('i').getBoundingClientRect().width])"); assert len(w) > 5 and w[0][1] > 300 and all(abs(x[1] / x[0] - w[0][1] / w[0][0]) < .1 for x in w), w; g.click("#tab-budget")
     # a new event is a draft: the budget follows the answers, and cancelling brings the plan back
     full, *parts = g.evaluate("['.full i', 'li i'].flatMap(q => [...document.querySelectorAll('.who ' + q)].map(e => e.getBoundingClientRect().width))"); assert abs(full - sum(parts)) < 8, (full, parts); g.click("#new"); g.click("#t-theater"); g.wait_for_timeout(80); assert cash() != first; g.click("#back"); g.wait_for_timeout(80); assert cash() == first
+    # a residential class where the participants make the work: the swap shows, and beds cap the guests
+    g.click("#new"); g.click("#t-retreat")
+    for k, v in {"guests": "13", "dates": "9", "beds": "18", "price": "4000", "board": "950", "some": "6", "swap": "2", "hours": "40", "audience": "1"}.items(): g.fill("#q-" + k, v)
+    g.keyboard.press("Tab"); g.wait_for_timeout(120); assert "40 hours" in g.inner_text("#swap"); assert g.evaluate("document.documentElement.scrollWidth <= innerWidth"); g.screenshot(path=OUT + "/w9.png", full_page=True)
+    g.fill("#q-some", "13"); g.keyboard.press("Tab"); g.wait_for_timeout(120); assert "add up" in g.inner_text("#say"); g.click("#back"); g.wait_for_timeout(80); assert cash() == first and g.inner_text("#swap") == ""
     g.fill("#d-guests", "lots"); g.keyboard.press("Tab"); g.wait_for_timeout(80); assert g.input_value("#d-guests") == "20"
     # out to a spreadsheet and back
     g.click("#copy"); g.wait_for_timeout(100); tsv = g.evaluate("navigator.clipboard.readText()"); assert tsv.startswith("Item\tHow many\tFor\tPrice each\tTotal")

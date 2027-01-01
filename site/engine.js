@@ -3,9 +3,12 @@
 // A plan is plain data:
 //   guests [low, likely, high] on each date; dates; same: true when the same people come every date
 //   price, comp (share of guests who don't pay), feePct + feeFlat (what the ticket seller keeps)
+//   aid: [share of guests who get part off, how much off]; most: the most guests there are beds for;
+//   trip: what each guest spends getting there, which never reaches the organizer. All three are optional.
 //   money (what you can put in and not get back), spare (share of cash costs held for surprises)
 //   lines: {name, qty, per, each, lo, hi, kind, by, src, sizes?, must?, habit?}
 //     per: "once" | "date" | "guest" | "visit" (each guest, each date) | "night" (dates plus one, for hotels)
+//          | "sleep" (dates less one, for people who stay from the first day to the last) | "stay" (each guest, each of those nights)
 //          | a number N (for every N guests, each date)
 //     lo, hi: how far the total could move, as multiples of the likely total. by: "" is your cash, anything else is who gives it.
 //     sizes: [[most guests, price], ...] for a room whose price depends on how many people it holds
@@ -13,6 +16,7 @@
 import {createSeededRng, sampleTriangular, percentile} from "./borrowed.js";
 
 export const tickets = (p, g = p.guests[1]) => p.same ? g : g * p.dates;
+export const nights = p => Math.max(0, p.dates - 1);
 export const roomFor = (line, g) => line.sizes.find(s => g <= s[0]) || null;
 export const each = (line, g) => {
   if (!line.sizes) return line.each;
@@ -21,9 +25,14 @@ export const each = (line, g) => {
 };
 export const units = (p, line, g = p.guests[1]) => line.qty * (
   line.per === "once" ? 1 : line.per === "date" ? p.dates : line.per === "guest" ? tickets(p, g) :
-  line.per === "visit" ? g * p.dates : line.per === "night" ? p.dates + 1 : Math.ceil(g / line.per) * p.dates);
+  line.per === "visit" ? g * p.dates : line.per === "night" ? p.dates + 1 : line.per === "sleep" ? nights(p) : line.per === "stay" ? g * nights(p) : Math.ceil(g / line.per) * p.dates);
 export const amount = (p, line, g = p.guests[1]) => units(p, line, g) * each(line, g);
 export const net = (p, price = p.price) => price > 0 ? Math.max(0, price * (1 - p.feePct) - p.feeFlat) : 0;
+
+const aid = p => p.aid || [0, 0];
+// What one guest pays on average, before the ticket seller's cut.
+export const paid = p => p.price * (1 - p.comp - aid(p)[0] * aid(p)[1]);
+const salesOf = (p, g) => { const [some, off] = aid(p); return tickets(p, g) * ((1 - p.comp - some) * net(p) + some * net(p, p.price * (1 - off))); };
 
 // What a guest costs for a day, counted the way we count the real events in real.js: cash lines, without speakers' pay and travel.
 export const headCost = p => p.lines.filter(l => !l.by && !/^(speaker|organizers' (hotel|trips))/i.test(l.name)).reduce((s, l) => s + amount(p, l), 0) / p.guests[1] / p.dates;
@@ -36,7 +45,7 @@ export function result(p, g = p.guests[1], f = () => 1) {
   let cash = 0, gift = 0, hours = 0;
   for (const l of p.lines) { const a = amount(p, l, g) * f(l); if (l.by) gift += a; else cash += a; if (l.by && l.kind === "work") hours += units(p, l, g) * f(l); }
   cash *= 1 + p.spare;
-  const sales = tickets(p, g) * (1 - p.comp) * net(p), income = p.income.reduce((s, r) => s + incomeOf(p, r, g) * f(r), 0);
+  const sales = salesOf(p, g), income = p.income.reduce((s, r) => s + incomeOf(p, r, g) * f(r), 0);
   // the full cost is what the cash would be if nothing were given, so it holds the same spare on every line
   return {cash, gift, full: cash + gift * (1 + p.spare), hours, sales, income, held: cash * p.spare / (1 + p.spare), raised: sales + income - cash, own: Math.max(0, cash - sales - income), left: purse(p) + sales + income - cash};
 }
@@ -44,8 +53,9 @@ export function result(p, g = p.guests[1], f = () => 1) {
 // Who the full cost lands on. Surplus is kept out, so the parts always add up to the full cost.
 export function covers(p) {
   const r = result(p), by = new Map(), add = (k, v, how = "paid", hours = 0) => { const x = by.get(k) || {dollars: 0, hours: 0}; if (v > 0.005) by.set(k, {dollars: x.dollars + v, hours: x.hours + hours, how}); };
-  const sales = Math.min(r.sales, r.cash), income = Math.min(r.income, r.cash - sales);
-  add("Ticket buyers", sales); add("Grants, sponsors and donors", income);
+  const board = p.type === "retreat" ? p.income.filter(x => x.per === "guest").reduce((s, x) => s + incomeOf(p, x), 0) : 0; // room and board comes from the people taking part, not from a funder
+  const sales = Math.min(r.sales + board, r.cash), income = Math.min(r.income - board, r.cash - sales);
+  add(p.type === "retreat" ? "Participants, in tuition and board" : "Ticket buyers", sales); add("Grants, sponsors and donors", income);
   const you = r.cash - sales - income, mine = Math.min(you, purse(p)); add("You, in cash", mine); add("Nobody yet", you - mine, "nobody");
   for (const l of p.lines) if (l.by) add(l.by + (l.kind === "work" ? ", in unpaid hours" : ", in kind"), amount(p, l) * (1 + p.spare), "given", l.kind === "work" ? units(p, l) : 0);
   return [...by].map(([who, x]) => ({who, ...x})).sort((a, b) => b.dollars - a.dollars);
@@ -53,9 +63,10 @@ export function covers(p) {
 
 // The lowest ticket price that covers a cost after everything else you have. Infinity when nobody is paying.
 export function priceFor(p, target = "cash", g = p.guests[1]) {
-  const r = result(p, g), need = r[target] - r.income - purse(p), buyers = tickets(p, g) * (1 - p.comp);
+  const r = result(p, g), need = r[target] - r.income - purse(p), [some, off] = aid(p), all = tickets(p, g);
+  const full = 1 - p.comp - some * off, buyers = 1 - p.comp - (off >= 1 ? some : 0); // full prices' worth of money, and how many people the flat fee is taken from
   if (need <= 0) return 0;
-  return buyers > 0 ? (need / buyers + p.feeFlat) / (1 - p.feePct) : Infinity;
+  return full > 1e-9 ? (need / all + p.feeFlat * buyers) / (1 - p.feePct) / full : Infinity;
 }
 // Guest counts at which the plan pays its way, as [from, to] stretches up to `most`.
 export function guestsFor(p, most = searchTop(p)) {
@@ -66,7 +77,20 @@ export function guestsFor(p, most = searchTop(p)) {
 }
 // The room being paid for, if its price depends on how many people it holds. A borrowed one sets no limit we know of.
 const paidRoom = p => p.lines.find(l => l.sizes && l.kind === "space" && !l.by);
-export const searchTop = p => { const room = paidRoom(p); return Math.min(2000, room ? Math.max(p.guests[1], room.sizes[room.sizes.length - 1][0]) : Math.max(50, p.guests[1] * 4)); };
+export const searchTop = p => { if (p.most) return Math.max(p.guests[1], p.most); const room = paidRoom(p); return Math.min(2000, room ? Math.max(p.guests[1], room.sizes[room.sizes.length - 1][0]) : Math.max(50, p.guests[1] * 4)); };
+
+// When the people paying to take part also make the work: what each puts in, what comes back to them at cost (bed, food, the
+// leaders' time), and the rest, which goes toward things no budget can price. It is a description and not a verdict: only they can say
+// what the rest is worth. `instead` is what a funder would cover to pay them for those hours, bring them there and charge nothing.
+export const MAKERS = "The participants";
+export function trade(p) {
+  const g = p.guests[1], sum = ls => ls.reduce((s, l) => s + amount(p, l), 0), work = p.lines.filter(l => l.kind === "work" && l.by === MAKERS), worth = sum(work) / g;
+  if (!(worth > 0)) return null;
+  const pays = paid(p) * tickets(p) / g + p.income.filter(r => r.per === "guest").reduce((s, r) => s + incomeOf(p, r), 0) / g;
+  const back = sum(p.lines.filter(l => ["food", "space"].includes(l.kind) && (["guest", "visit", "stay"].includes(l.per) || (l.kind === "space" && l.per === "once")))) / g;
+  const trip = p.trip || 0, led = sum(p.lines.filter(l => l.kind === "work" && l.by !== MAKERS)) / g, r = result(p), others = p.income.filter(x => x.per !== "guest").reduce((s, x) => s + incomeOf(p, x), 0);
+  return {hours: work.reduce((s, l) => s + units(p, l), 0) / g, worth, pays, trip, back, led, rest: pays + trip + worth - back - led, instead: Math.max(0, r.cash + (worth * (1 + p.spare) + trip) * g - others)};
+}
 
 // 2,000 imagined runs of the plan, the same ones every time, each number moving between its low and high.
 // Costs partly move together: three times in ten a line takes the run's shared luck instead of its own. The .3 is our guess.
@@ -122,7 +146,7 @@ export function levers(p) {
   });
   const given = (kind, who) => q => q.lines.forEach(l => { if (l.kind === kind && !l.by && !l.must) l.by = who; });
   add("room", "Borrow the room", "Space", "Whoever owns a room", "Ask three owners what the room earns on that day of the week. Try offices, church halls, schools and closed shops.", given("space", "The room's owner"));
-  add("food", "Get the food given", "Money", "A sponsor, a restaurant or the guests", "Ask one local business to feed the room in return for thanks from the stage." + (p.price >= 40 ? "" : " Or make it a potluck."), given("food", "A food sponsor"));
+  add("food", "Get the food given", "Money", "A sponsor, a restaurant or the guests", p.type === "retreat" ? "Ask farms, grocers and bakeries nearby for part of it each, and cook together." : "Ask one local business to feed the room in return for thanks from the stage." + (p.price >= 40 ? "" : " Or make it a potluck."), given("food", "A food sponsor"));
   // Advertised rent is often where the talking starts. The discounts are ones venues publish or have signed; see CALIBRATION.md.
   const paid = p.lines.filter(l => l.kind === "space" && !l.by), meals = p.lines.filter(l => l.kind === "food" && !l.by).reduce((s, l) => s + amount(p, l), 0);
   const rent = (share, src) => q => q.lines.forEach(l => { if (l.kind === "space" && !l.by) { l.each *= share; if (l.sizes) l.sizes = l.sizes.map(([n, d]) => [n, d * share]); l.src = src; l.hi = Math.max(1, Math.min(100, l.hi / Math.max(share, .01))); } }); // it could still cost the full rent
@@ -132,10 +156,11 @@ export function levers(p) {
   }
   const room = paidRoom(p), size = room && room.sizes.findIndex(s => g <= s[0]);
   if (size > 0) { const cap = room.sizes[size - 1][0]; if (cap >= g * .6) add("hold", `Hold it to ${cap} guests, so the smaller room fits`, "Space", "You", "Sell the last places in pairs, or stop at the number.", q => { q.guests = [Math.max(1, Math.round(q.guests[0] * cap / g)), cap, cap]; }); }
-  const top = room, fits = top && roomFor(top, g), next = top ? (fits ? fits[0] : g) : Infinity, more = Math.min(Math.ceil(g * 1.25), next);
+  const top = room, fits = top && roomFor(top, g), next = Math.min(p.most || Infinity, top ? (fits ? fits[0] : g) : Infinity), more = Math.min(Math.ceil(g * 1.25), next);
   if (more > g) add("more", `Bring ${more - g} more people${p.same || p.dates === 1 ? "" : " to each date"}`, "Time", "You and your guests", "Take deposits before you book. Count people who pay and ignore people who say they would.", q => { q.guests = q.guests.map(x => Math.min(next, Math.round(x * more / g))); });
-  if (p.price > 0) { const up = Math.max(1, Math.round(p.price * .2)); add("price", `Charge ${$(up)} more a ticket`, "Habit", "Your guests", "Offer three prices for the same seat, with the full cost printed next to them, and see which one people choose. This assumes nobody stays away.", q => { q.price += up; }); }
-  if (p.dates > 1) add("dates-", "Run one date fewer", "Habit", "You", "This assumes the dates left draw the same number each.", q => { q.dates--; });
+  if (p.price > 0) { const up = Math.max(1, Math.round(p.price * .2)); add("price", p.type === "retreat" ? `Raise full tuition by ${$(up)}` : `Charge ${$(up)} more a ticket`, "Habit", "Your guests", p.type === "retreat" ? "People with help keep the same share off. Ask those who can to pay more than the full price. This assumes nobody stays away." : "Offer three prices for the same seat, with the full cost printed next to them, and see which one people choose. This assumes nobody stays away.", q => { q.price += up; }); }
+  const stay = p.type === "retreat"; // a residential program is built around its length, so a day isn't something to trim
+  if (p.dates > 1 && !stay) add("dates-", "Run one date fewer", "Habit", "You", "This assumes the dates left draw the same number each.", q => { q.dates--; });
   if (!p.same) add("dates+", "Run one date more", "Time", "You and your audience", "Only helps if the extra date draws as many people as the others.", q => { q.dates++; });
   if (base < 0) add("funder", "Raise $500 from one funder", "Money", "A funder", "Ask for one named line of this budget, with the numbers attached.", q => { q.income.push({name: "One funder", amount: 500, lo: 1, hi: 1}); });
   return out.sort((a, b) => b.gain - a.gain);
@@ -160,9 +185,14 @@ export function apply(p, keys) {
 // Things the sums can't settle, worth reading before signing anything.
 export function notes(p) {
   const out = [], r = result(p), pay = p.lines.filter(l => l.kind === "work" && !l.by).reduce((s, l) => s + amount(p, l), 0), room = p.lines.find(l => l.kind === "space" && l.per === "date" && !l.by);
-  if (r.cash > p.money && r.sales + r.income > 0) out.push(`Ticket sellers often pay out after the event. Until then you may need to find up to ${$(r.cash)} yourself, and deposits are usually due first.`);
+  if (p.type === "retreat") {
+    const lost = tickets(p) * (p.price - paid(p)), made = trade(p); if (lost >= 1) out.push(`Scholarships and tuition-free places come to ${$(lost)} that you are giving people. If a donor covers any of it, add that under "Money that isn't tickets".`);
+    if (made && p.comp > 0) { const wage = made.worth / made.hours; out.push(`A work-study place is worth ${$(p.price)} in tuition, about ${Math.round(p.price / wage)} hours at ${$(wage)} an hour. That helps when you agree on the work.`); }
+    if (p.lines.some(l => l.per === "stay" && l.kind === "space" && !l.by) && nights(p) >= 5) out.push("Beds are priced by the person and the night. Many places rent whole by the week for less: ask, then enter it as one line paid once.");
+  }
+  if (r.cash > p.money && r.sales + r.income > 0) out.push(p.type === "retreat" ? `The place usually wants a deposit long before tuition arrives. Until people pay you may need to find up to ${$(r.cash)} yourself.` : `Ticket sellers often pay out after the event. Until then you may need to find up to ${$(r.cash)} yourself, and deposits are usually due first.`);
   if (pay >= 1) out.push(`Pay is shown without employer costs. If these people are employees, add 7.65% for payroll tax (about ${$(pay * .0765)}) plus workers' compensation.`);
-  if (p.lines.some(l => l.kind === "work" && l.by && l.by !== "You")) out.push("Someone other than you is working unpaid here. For-profit businesses generally can't use volunteers in the US, so check the rules first.");
+  if (p.lines.some(l => l.kind === "work" && l.by && l.by !== "You" && l.by !== MAKERS)) out.push("Someone other than you is working unpaid here. For-profit businesses generally can't use volunteers in the US, so check the rules first.");
   if (room && p.dates >= 4) out.push(`This pays the day rate ${p.dates} times. Ask for a weekly rate, which is often much lower.`);
   if (r.hours >= 1) out.push("Unpaid hours are priced for planning. Don't use the full cost in accounts or as a grant match without checking what the funder accepts.");
   return out;
@@ -171,6 +201,7 @@ export function notes(p) {
 export function warnings(p) {
   const out = [], g = p.guests[1], room = paidRoom(p);
   if (room && !roomFor(room, g)) out.push(`${g} guests is more than the biggest room we have a price for (${room.sizes[room.sizes.length - 1][0]}). Get a real quote for the room.`);
+  if (p.most && g > p.most) out.push(`There are beds for ${p.most} participants and you have ${g}. Find more beds or take fewer people.`);
   const j = jumps(p).at.find(x => x.guest > g && x.guest <= Math.max(g + 2, g * 1.1)); if (j) out.push(`Guest ${j.guest} costs about ${$(j.extra)} on their own, because of this line: ${j.why.toLowerCase()}.`);
   if (g > 500) out.push("These prices were collected for events under about 500 people.");
   return out;

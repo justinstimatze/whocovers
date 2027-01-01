@@ -20,7 +20,7 @@ cover only prices and turnout, and shows the real events beside the plan.
 Two New York shows published accounts. One had seven actors at about 125 rehearsal hours each. The app's rule, an hour per performer per
 stage minute, would give 75 for a 75-minute show, so it may be low. One show isn't enough to move it.
 
-No published budget for a paid class or workshop was found.
+No published budget for a paid class or workshop was found, residential ones included.
 
 ## Advertised rent and what people pay
 
